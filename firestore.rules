@@ -1,0 +1,190 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 200
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTripPlan(data, userId, tripId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'title', 'destination', 'currency', 'totalBudget',
+          'startDate', 'daysCount', 'travelers', 'pace', 'preferences',
+          'summary', 'bestSeasonTip', 'totalEstimatedCost', 'transportGuide',
+          'accommodations', 'days', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'id', 'title', 'destination', 'currency', 'totalBudget',
+          'startDate', 'daysCount', 'travelers', 'pace', 'preferences',
+          'summary', 'bestSeasonTip', 'totalEstimatedCost', 'transportGuide',
+          'accommodations', 'days', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.id is string && data.id == tripId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 120
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
+        && (data.totalBudget is int || data.totalBudget is float) && data.totalBudget >= 0
+        && data.startDate is string && data.startDate.size() >= 1 && data.startDate.size() <= 20
+        && data.daysCount is int && data.daysCount >= 1 && data.daysCount <= 14
+        && data.travelers is int && data.travelers >= 1 && data.travelers <= 20
+        && data.pace in ['relaxed', 'balanced', 'packed']
+        && data.preferences is list && data.preferences.size() <= 15
+        && (data.preferences.size() == 0 || (data.preferences[0] is string && data.preferences[0].size() <= 40))
+        && data.summary is string && data.summary.size() <= 1000
+        && data.bestSeasonTip is string && data.bestSeasonTip.size() <= 1000
+        && data.totalEstimatedCost is map
+        && data.transportGuide is map
+        && data.accommodations is list && data.accommodations.size() <= 5
+        && (data.accommodations.size() == 0 || data.accommodations[0] is map)
+        && data.days is list && data.days.size() >= 1 && data.days.size() <= 14
+        && data.days[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpenseRecord(data, userId, tripId, expenseId) {
+      return data.keys().hasAll([
+          'ownerId', 'tripId', 'id', 'title', 'amount', 'currency',
+          'exchangeRateToTrip', 'convertedAmount', 'category', 'dayNumber',
+          'date', 'paymentMethod', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tripId', 'id', 'title', 'amount', 'currency',
+          'exchangeRateToTrip', 'convertedAmount', 'category', 'dayNumber',
+          'date', 'paymentMethod', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.id is string && data.id == expenseId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (data.amount is int || data.amount is float) && data.amount > 0
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
+        && (data.exchangeRateToTrip is int || data.exchangeRateToTrip is float) && data.exchangeRateToTrip > 0
+        && (data.convertedAmount is int || data.convertedAmount is float) && data.convertedAmount >= 0
+        && data.category in ['food', 'transport', 'tickets', 'shopping', 'accommodation', 'other']
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 14
+        && data.date is string && data.date.size() <= 20
+        && data.paymentMethod in ['cash', 'card', 'mobile']
+        && data.note is string && data.note.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection 1: Private User Profile (PII isolated to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      // Collection 2: User's Saved Travel Plans
+      match /trips/{tripId} {
+        allow get: if isValidId(userId) && isValidId(tripId) && isVerifiedOwner(userId);
+        allow list: if isValidId(userId)
+          && isVerifiedOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(tripId)
+          && isVerifiedOwner(userId)
+          && isValidTripPlan(incoming(), userId, tripId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(tripId)
+          && isVerifiedOwner(userId)
+          && isValidTripPlan(incoming(), userId, tripId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'destination', 'currency', 'totalBudget', 'startDate',
+            'daysCount', 'travelers', 'pace', 'preferences', 'summary',
+            'bestSeasonTip', 'totalEstimatedCost', 'transportGuide',
+            'accommodations', 'days', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(tripId) && isVerifiedOwner(userId);
+
+        // Collection 3: Per-Trip Multi-Currency Expense Ledger (Master Gate)
+        match /expenses/{expenseId} {
+          allow get: if isValidId(userId) && isValidId(tripId) && isValidId(expenseId) && isVerifiedOwner(userId);
+          allow list: if isValidId(userId)
+            && isValidId(tripId)
+            && isVerifiedOwner(userId)
+            && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId)
+            && isValidId(tripId)
+            && isValidId(expenseId)
+            && isVerifiedOwner(userId)
+            && isValidExpenseRecord(incoming(), userId, tripId, expenseId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/trips/$(tripId));
+          allow update: if isValidId(userId)
+            && isValidId(tripId)
+            && isValidId(expenseId)
+            && isVerifiedOwner(userId)
+            && isValidExpenseRecord(incoming(), userId, tripId, expenseId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().tripId == existing().tripId
+            && incoming().id == existing().id
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/trips/$(tripId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'amount', 'currency', 'exchangeRateToTrip',
+              'convertedAmount', 'category', 'dayNumber', 'date',
+              'paymentMethod', 'note', 'updatedAt'
+            ]);
+          allow delete: if isValidId(userId) && isValidId(tripId) && isValidId(expenseId) && isVerifiedOwner(userId);
+        }
+      }
+    }
+  }
+}

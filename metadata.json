@@ -1,0 +1,6 @@
+{
+  "name": "SolisVoyage 暖途行旅",
+  "description": "AI 智慧旅遊探索與行程規劃工作坊，整合每日路線預算、景點餐廳地址營業時間指南，以及多幣別旅途消費帳本。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

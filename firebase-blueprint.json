@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile storing basic display and contact info.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "TripPlan": {
+      "title": "TripPlan",
+      "description": "Saved AI-generated travel itinerary owned by a specific user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "destination": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "totalBudget": {
+          "type": "number"
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "daysCount": {
+          "type": "integer"
+        },
+        "travelers": {
+          "type": "integer"
+        },
+        "pace": {
+          "type": "string",
+          "enum": ["relaxed", "balanced", "packed"]
+        },
+        "preferences": {
+          "type": "array"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "bestSeasonTip": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "totalEstimatedCost": {
+          "type": "object"
+        },
+        "transportGuide": {
+          "type": "object"
+        },
+        "accommodations": {
+          "type": "array"
+        },
+        "days": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "id",
+        "title",
+        "destination",
+        "currency",
+        "totalBudget",
+        "startDate",
+        "daysCount",
+        "travelers",
+        "pace",
+        "preferences",
+        "summary",
+        "bestSeasonTip",
+        "totalEstimatedCost",
+        "transportGuide",
+        "accommodations",
+        "days",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Multi-currency travel expense record scoped to a parent TripPlan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "exchangeRateToTrip": {
+          "type": "number"
+        },
+        "convertedAmount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["food", "transport", "tickets", "shopping", "accommodation", "other"]
+        },
+        "dayNumber": {
+          "type": "integer"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "card", "mobile"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "tripId",
+        "id",
+        "title",
+        "amount",
+        "currency",
+        "exchangeRateToTrip",
+        "convertedAmount",
+        "category",
+        "dayNumber",
+        "date",
+        "paymentMethod",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document containing user PII isolated to owner only."
+    },
+    "/users/{userId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/TripPlan" },
+      "description": "User-owned travel itineraries and budget estimates."
+    },
+    "/users/{userId}/trips/{tripId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Per-trip multi-currency expense records under the parent trip."
+    }
+  }
+}
