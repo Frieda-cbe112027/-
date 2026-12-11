@@ -722,7 +722,15 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+
+export default app;
+
+// 本機開發時啟動 Express 伺服器。
+// 在 Vercel 上則由 Serverless Function 接管請求。
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
