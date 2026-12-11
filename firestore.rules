@@ -105,6 +105,29 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTripToolkit(data, userId, tripId, extraId) {
+      return data.keys().hasAll([
+          'ownerId', 'tripId', 'id', 'checkedPackingIds', 'customPackingItems', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tripId', 'id', 'checkedPackingIds', 'customPackingItems',
+          'packingList', 'hiddenGems', 'languageGuide', 'cultureGuide', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.id is string && data.id == extraId && isValidId(data.id)
+        && data.checkedPackingIds is list && data.checkedPackingIds.size() <= 80
+        && (data.checkedPackingIds.size() == 0 || (data.checkedPackingIds[0] is string && data.checkedPackingIds[0].size() <= 128))
+        && data.customPackingItems is list && data.customPackingItems.size() <= 40
+        && (data.customPackingItems.size() == 0 || data.customPackingItems[0] is map)
+        && (!('packingList' in data) || data.packingList is map)
+        && (!('hiddenGems' in data) || (data.hiddenGems is list && data.hiddenGems.size() <= 20))
+        && (!('languageGuide' in data) || data.languageGuide is map)
+        && (!('cultureGuide' in data) || data.cultureGuide is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection 1: Private User Profile (PII isolated to owner)
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerifiedOwner(userId);
@@ -183,6 +206,39 @@ service cloud.firestore {
               'paymentMethod', 'note', 'updatedAt'
             ]);
           allow delete: if isValidId(userId) && isValidId(tripId) && isValidId(expenseId) && isVerifiedOwner(userId);
+        }
+
+        // Collection 4: Per-Trip Toolkit (Packing, Hidden Gems, Language, Culture)
+        match /extras/{extraId} {
+          allow get: if isValidId(userId) && isValidId(tripId) && isValidId(extraId) && isVerifiedOwner(userId);
+          allow list: if isValidId(userId)
+            && isValidId(tripId)
+            && isVerifiedOwner(userId)
+            && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId)
+            && isValidId(tripId)
+            && isValidId(extraId)
+            && isVerifiedOwner(userId)
+            && isValidTripToolkit(incoming(), userId, tripId, extraId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/trips/$(tripId));
+          allow update: if isValidId(userId)
+            && isValidId(tripId)
+            && isValidId(extraId)
+            && isVerifiedOwner(userId)
+            && isValidTripToolkit(incoming(), userId, tripId, extraId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().tripId == existing().tripId
+            && incoming().id == existing().id
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/trips/$(tripId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'checkedPackingIds', 'customPackingItems', 'packingList',
+              'hiddenGems', 'languageGuide', 'cultureGuide', 'updatedAt'
+            ]);
+          allow delete: if isValidId(userId) && isValidId(tripId) && isValidId(extraId) && isVerifiedOwner(userId);
         }
       }
     }

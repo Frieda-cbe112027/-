@@ -1,27 +1,57 @@
 import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
-import { SAMPLE_EXPENSES, SAMPLE_TRIP } from './data/sampleTrip';
-import { ExpenseRecord, TripPlan, TripPlanInput } from './types/travel';
+import { SAMPLE_EXPENSES, SAMPLE_TOOLKIT, SAMPLE_TRIP } from './data/sampleTrip';
+import {
+  DayPlan,
+  ExpenseRecord,
+  HiddenGem,
+  ItineraryStop,
+  ReplanReason,
+  TripPlan,
+  TripPlanInput,
+  TripToolkit,
+} from './types/travel';
 import {
   deleteExpenseFromCloud,
   deleteTripFromCloud,
   fetchTripExpenses,
+  fetchTripToolkit,
   fetchUserTrips,
   loadLocalExpenses,
+  loadLocalToolkits,
   loadLocalTrips,
   saveExpenseToCloud,
   saveLocalExpenses,
+  saveLocalToolkits,
   saveLocalTrips,
   saveTripToCloud,
+  saveTripToolkitToCloud,
   syncUserProfile,
+  updateTripInCloud,
 } from './services/tripStorage';
 import { AppSection, TopBar } from './components/TopBar';
 import { TripPlannerForm } from './components/TripPlannerForm';
 import { ItineraryView } from './components/ItineraryView';
 import { SpotDirectory } from './components/SpotDirectory';
 import { ExpenseTracker } from './components/ExpenseTracker';
+import { TravelToolkit } from './components/TravelToolkit';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
+function recomputeTripCost(days: DayPlan[], baseTotal: TripPlan['totalEstimatedCost']) {
+  const transport = days.reduce((s, d) => s + (d.dailyEstimatedCost?.transport || 0), 0);
+  const food = days.reduce((s, d) => s + (d.dailyEstimatedCost?.food || 0), 0);
+  const attractions = days.reduce((s, d) => s + (d.dailyEstimatedCost?.attractions || 0), 0);
+  const shopping = days.reduce((s, d) => s + (d.dailyEstimatedCost?.shopping || 0), 0);
+  const accommodation = days.reduce(
+    (s, d) => s + (d.dailyEstimatedCost?.accommodation || 0),
+    0
+  );
+  const sum = transport + food + attractions + shopping + accommodation;
+  return sum > 0
+    ? { transport, food, attractions, shopping, accommodation, grandTotal: sum }
+    : baseTotal;
+}
 
 function TravelWorkspace() {
   const [activeSection, setActiveSection] = useState<AppSection>('planner');
@@ -43,11 +73,16 @@ function TravelWorkspace() {
     return local.length > 0 ? local : SAMPLE_EXPENSES;
   });
 
+  const [toolkits, setToolkits] = useState<Record<string, TripToolkit>>(() => {
+    const local = loadLocalToolkits();
+    if (Object.keys(local).length > 0) return local;
+    return { [SAMPLE_TRIP.id]: SAMPLE_TOOLKIT };
+  });
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Persist locally whenever unauthenticated
   useEffect(() => {
     if (!user) {
       saveLocalTrips(trips);
@@ -60,7 +95,12 @@ function TravelWorkspace() {
     }
   }, [expenses, user]);
 
-  // Listen to Firebase Auth readiness and load user trips
+  useEffect(() => {
+    if (!user) {
+      saveLocalToolkits(toolkits);
+    }
+  }, [toolkits, user]);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
@@ -73,10 +113,15 @@ function TravelWorkspace() {
           if (cloudTrips.length > 0) {
             setTrips(cloudTrips);
             setActiveTripId(cloudTrips[0].id);
-            const firstExpenses = await fetchTripExpenses(nextUser.uid, cloudTrips[0].id);
+            const [firstExpenses, firstToolkit] = await Promise.all([
+              fetchTripExpenses(nextUser.uid, cloudTrips[0].id),
+              fetchTripToolkit(nextUser.uid, cloudTrips[0].id),
+            ]);
             setExpenses(firstExpenses);
+            if (firstToolkit) {
+              setToolkits((prev) => ({ ...prev, [cloudTrips[0].id]: firstToolkit }));
+            }
           } else {
-            // Seed sample trip once to cloud if user has zero trips yet
             const savedSample = await saveTripToCloud(nextUser.uid, SAMPLE_TRIP);
             const savedExps: ExpenseRecord[] = [];
             for (const exp of SAMPLE_EXPENSES) {
@@ -86,9 +131,17 @@ function TravelWorkspace() {
               });
               savedExps.push(saved);
             }
+            await saveTripToolkitToCloud(nextUser.uid, {
+              ...SAMPLE_TOOLKIT,
+              tripId: savedSample.id,
+            });
             setTrips([savedSample]);
             setActiveTripId(savedSample.id);
             setExpenses(savedExps);
+            setToolkits((prev) => ({
+              ...prev,
+              [savedSample.id]: { ...SAMPLE_TOOLKIT, tripId: savedSample.id },
+            }));
           }
         } catch (err) {
           console.error('Cloud sync failed:', err);
@@ -100,22 +153,26 @@ function TravelWorkspace() {
     return () => unsubscribe();
   }, []);
 
-  // Load expenses from cloud when switching active trip while signed in
   useEffect(() => {
     if (!authReady || !user || !activeTripId) return;
     let cancelled = false;
 
-    fetchTripExpenses(user.uid, activeTripId)
-      .then((list) => {
-        if (!cancelled) {
-          setExpenses((prev) => {
-            const others = prev.filter((e) => e.tripId !== activeTripId);
-            return [...list, ...others];
-          });
+    Promise.all([
+      fetchTripExpenses(user.uid, activeTripId),
+      fetchTripToolkit(user.uid, activeTripId),
+    ])
+      .then(([list, tk]) => {
+        if (cancelled) return;
+        setExpenses((prev) => {
+          const others = prev.filter((e) => e.tripId !== activeTripId);
+          return [...list, ...others];
+        });
+        if (tk) {
+          setToolkits((prev) => ({ ...prev, [activeTripId]: tk }));
         }
       })
       .catch((err) => {
-        console.error('Failed to load trip expenses:', err);
+        console.error('Failed to load trip details:', err);
       });
 
     return () => {
@@ -132,6 +189,17 @@ function TravelWorkspace() {
     () => expenses.filter((e) => e.tripId === activeTrip.id),
     [expenses, activeTrip.id]
   );
+
+  const activeToolkit = useMemo<TripToolkit>(() => {
+    return (
+      toolkits[activeTrip.id] || {
+        tripId: activeTrip.id,
+        checkedPackingIds: [],
+        customPackingItems: [],
+        updatedAt: new Date().toISOString(),
+      }
+    );
+  }, [toolkits, activeTrip.id]);
 
   const handleSignIn = async () => {
     setAuthLoading(true);
@@ -152,9 +220,15 @@ function TravelWorkspace() {
       await signOut(auth);
       const localTrips = loadLocalTrips();
       const localExpenses = loadLocalExpenses();
+      const localToolkits = loadLocalToolkits();
       setTrips(localTrips.length > 0 ? localTrips : [SAMPLE_TRIP]);
       setActiveTripId(localTrips.length > 0 ? localTrips[0].id : SAMPLE_TRIP.id);
       setExpenses(localExpenses.length > 0 ? localExpenses : SAMPLE_EXPENSES);
+      setToolkits(
+        Object.keys(localToolkits).length > 0
+          ? localToolkits
+          : { [SAMPLE_TRIP.id]: SAMPLE_TOOLKIT }
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -190,6 +264,124 @@ function TravelWorkspace() {
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleReplanDay = async (
+    dayNumber: number,
+    reason: ReplanReason,
+    targetStopName?: string,
+    customNote?: string
+  ) => {
+    const previousDay = activeTrip.days.find((d) => d.dayNumber === dayNumber);
+    if (!previousDay) {
+      throw new Error('找不到該日行程。');
+    }
+
+    const res = await fetch('/api/replan-day', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        plan: activeTrip,
+        dayNumber,
+        reason,
+        targetStopName,
+        customNote,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || '即時調整失敗');
+    }
+
+    const updatedDay: DayPlan = data.day;
+    const nextDays = activeTrip.days.map((d) =>
+      d.dayNumber === dayNumber ? updatedDay : d
+    );
+    const nextTrip: TripPlan = {
+      ...activeTrip,
+      days: nextDays,
+      totalEstimatedCost: recomputeTripCost(nextDays, activeTrip.totalEstimatedCost),
+    };
+
+    if (user) {
+      await updateTripInCloud(user.uid, nextTrip);
+    }
+    setTrips((prev) => prev.map((t) => (t.id === nextTrip.id ? nextTrip : t)));
+
+    return {
+      adjustmentSummary: data.adjustmentSummary || '已重新安排當日行程。',
+      previousDay,
+    };
+  };
+
+  const handleRestoreDay = async (dayNumber: number, prevDay: DayPlan) => {
+    const nextDays = activeTrip.days.map((d) =>
+      d.dayNumber === dayNumber ? prevDay : d
+    );
+    const nextTrip: TripPlan = {
+      ...activeTrip,
+      days: nextDays,
+      totalEstimatedCost: recomputeTripCost(nextDays, activeTrip.totalEstimatedCost),
+    };
+    if (user) {
+      await updateTripInCloud(user.uid, nextTrip);
+    }
+    setTrips((prev) => prev.map((t) => (t.id === nextTrip.id ? nextTrip : t)));
+  };
+
+  const handleUpdateToolkit = async (next: TripToolkit) => {
+    setToolkits((prev) => ({ ...prev, [next.tripId]: next }));
+    if (user) {
+      await saveTripToolkitToCloud(user.uid, next);
+    }
+  };
+
+  const handleAddGemToDay = async (gem: HiddenGem, dayNumber: number) => {
+    const newStop: ItineraryStop = {
+      id: `stop_gem_${Date.now()}`,
+      timeSlot: gem.bestTime || '彈性時段',
+      name: gem.name,
+      category: gem.category || 'attraction',
+      description: gem.whySpecial,
+      address: gem.address,
+      openingHours: gem.openingHours,
+      rating: gem.rating,
+      reviewCountLabel: '在地秘境精選',
+      popularityLabel: gem.crowdLevel,
+      popularityScore: 76,
+      estimatedCost: gem.estimatedCost,
+      transitFromPrev: gem.transitTip,
+      transitDuration: '彈性移動',
+      transitCost: 0,
+      highlightTip: `${gem.vibe} · ${gem.whySpecial}`,
+    };
+
+    const nextDays = activeTrip.days.map((d) => {
+      if (d.dayNumber !== dayNumber) return d;
+      const addedCost = Number(gem.estimatedCost) || 0;
+      const isFood = gem.category === 'restaurant' || gem.category === 'snack';
+      return {
+        ...d,
+        routeSummary: `${d.routeSummary} → ${gem.name}`,
+        stops: [...d.stops, newStop],
+        dailyEstimatedCost: {
+          ...d.dailyEstimatedCost,
+          food: d.dailyEstimatedCost.food + (isFood ? addedCost : 0),
+          attractions: d.dailyEstimatedCost.attractions + (!isFood ? addedCost : 0),
+          total: d.dailyEstimatedCost.total + addedCost,
+        },
+      };
+    });
+
+    const nextTrip: TripPlan = {
+      ...activeTrip,
+      days: nextDays,
+      totalEstimatedCost: recomputeTripCost(nextDays, activeTrip.totalEstimatedCost),
+    };
+    if (user) {
+      await updateTripInCloud(user.uid, nextTrip);
+    }
+    setTrips((prev) => prev.map((t) => (t.id === nextTrip.id ? nextTrip : t)));
   };
 
   const handleSelectTrip = (tripId: string) => {
@@ -282,10 +474,25 @@ function TravelWorkspace() {
               setActiveSection('expenses');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onGoToToolkit={() => {
+              setActiveSection('toolkit');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onReplanDay={handleReplanDay}
+            onRestoreDay={handleRestoreDay}
           />
         )}
 
         {activeSection === 'directory' && <SpotDirectory plan={activeTrip} />}
+
+        {activeSection === 'toolkit' && (
+          <TravelToolkit
+            plan={activeTrip}
+            toolkit={activeToolkit}
+            onUpdateToolkit={handleUpdateToolkit}
+            onAddGemToDay={handleAddGemToDay}
+          />
+        )}
 
         {activeSection === 'expenses' && (
           <ExpenseTracker

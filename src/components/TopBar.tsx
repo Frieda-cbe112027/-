@@ -1,7 +1,7 @@
 import { User } from 'firebase/auth';
 import { LogOut, Cloud } from 'lucide-react';
 
-export type AppSection = 'planner' | 'itinerary' | 'directory' | 'expenses';
+export type AppSection = 'planner' | 'itinerary' | 'directory' | 'toolkit' | 'expenses';
 
 interface TopBarProps {
   activeSection: AppSection;
@@ -16,6 +16,7 @@ const NAV_ITEMS: { id: AppSection; label: string }[] = [
   { id: 'planner', label: '探索規劃' },
   { id: 'itinerary', label: '行程路線' },
   { id: 'directory', label: '店家指南' },
+  { id: 'toolkit', label: '旅途錦囊' },
   { id: 'expenses', label: '消費帳本' },
 ];
 

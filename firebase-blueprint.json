@@ -213,6 +213,63 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TripToolkit": {
+      "title": "TripToolkit",
+      "description": "Smart packing list, local hidden gems, language phrases, and culture guide attached to a trip.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checkedPackingIds": {
+          "type": "array"
+        },
+        "customPackingItems": {
+          "type": "array"
+        },
+        "packingList": {
+          "type": "object"
+        },
+        "hiddenGems": {
+          "type": "array"
+        },
+        "languageGuide": {
+          "type": "object"
+        },
+        "cultureGuide": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "tripId",
+        "id",
+        "checkedPackingIds",
+        "customPackingItems",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -227,6 +284,10 @@
     "/users/{userId}/trips/{tripId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/ExpenseRecord" },
       "description": "Per-trip multi-currency expense records under the parent trip."
+    },
+    "/users/{userId}/trips/{tripId}/extras/{extraId}": {
+      "schema": { "$ref": "#/entities/TripToolkit" },
+      "description": "Per-trip toolkit storing packing checklist, hidden gems, language phrases, and cultural guide."
     }
   }
 }

@@ -140,3 +140,79 @@ export interface SpotVerificationResult {
   summary: string;
   sources: { title: string; uri: string }[];
 }
+
+export type ReplanReason = 'rain' | 'closed' | 'mood' | 'tired' | 'custom';
+
+export interface PackingItem {
+  id: string;
+  name: string;
+  category: 'documents' | 'clothing' | 'electronics' | 'toiletries' | 'activity';
+  quantity: string;
+  reason: string;
+  essential: boolean;
+}
+
+export interface PackingListData {
+  weatherSummary: string;
+  items: PackingItem[];
+}
+
+export interface HiddenGem {
+  id: string;
+  name: string;
+  category: SpotCategory;
+  area: string;
+  vibe: string;
+  crowdLevel: string;
+  bestTime: string;
+  address: string;
+  openingHours: string;
+  rating: number;
+  whySpecial: string;
+  transitTip: string;
+  estimatedCost: number;
+}
+
+export interface LanguagePhrase {
+  id: string;
+  scenario: 'dining' | 'transit' | 'shopping' | 'emergency';
+  meaning: string;
+  localText: string;
+  pronunciation: string;
+  speechLang: string;
+  usageNote: string;
+}
+
+export interface LanguageGuideData {
+  languageName: string;
+  speechLang: string;
+  quickTip: string;
+  phrases: LanguagePhrase[];
+}
+
+export interface CultureItem {
+  title: string;
+  detail: string;
+  severity?: 'avoid' | 'respect' | 'tip';
+}
+
+export interface CultureGuideData {
+  overview: string;
+  seasonalContext: string;
+  taboos: CultureItem[];
+  diningEtiquette: CultureItem[];
+  dailyCustoms: CultureItem[];
+  tippingAndPayment: string;
+}
+
+export interface TripToolkit {
+  tripId: string;
+  packingList?: PackingListData;
+  checkedPackingIds: string[];
+  customPackingItems: PackingItem[];
+  hiddenGems?: HiddenGem[];
+  languageGuide?: LanguageGuideData;
+  cultureGuide?: CultureGuideData;
+  updatedAt: string;
+}
+
